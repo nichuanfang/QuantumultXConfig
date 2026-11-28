@@ -73,8 +73,50 @@ function groupReleaseItems(items) {
   return [...groups.values()];
 }
 
+function verifyPublishedSecrets(items) {
+  const hasActiveServer = (content) => {
+    const match = content.match(/\[server_remote\]\n([\s\S]*?)\n\[filter_local\]/);
+    if (!match) {
+      throw new Error("Release artifact is missing [server_remote] or [filter_local]");
+    }
+    return match[1]
+      .split("\n")
+      .map((line) => line.trim())
+      .some((line) => line && !/^[#;]|^\/\//.test(line));
+  };
+
+  for (const item of items) {
+    if (!hasActiveServer(item.content)) {
+      throw new Error(
+        `Release artifact for ${item.id} has no injected subscription; `
+          + "check QX_SERVER_REMOTE",
+      );
+    }
+    const isFullProfile = item.sourcePath.replaceAll("\\", "/").endsWith(
+      "/quantumultx_full.conf",
+    );
+    if (isFullProfile) {
+      if (!/^passphrase\s*=\s*\S+/m.test(item.content)) {
+        throw new Error(
+          "Full release artifact has no injected MITM passphrase; "
+            + "check QX_MITM_PASSPHRASE",
+        );
+      }
+      if (!/^p12\s*=\s*\S+/m.test(item.content)) {
+        throw new Error(
+          "Full release artifact has no injected p12; check QX_MITM_P12",
+        );
+      }
+    }
+    if (!isFullProfile && /^passphrase\s*=|^p12\s*=/m.test(item.content)) {
+      throw new Error(`Non-full release artifact ${item.id} contains MITM credentials`);
+    }
+  }
+}
+
 async function publishRelease(workspace, environment, github) {
   const items = loadReleaseItems(workspace, environment);
+  verifyPublishedSecrets(items);
   const groups = groupReleaseItems(items);
 
   for (const group of groups) {
@@ -108,4 +150,5 @@ module.exports = {
   loadReleaseItems,
   publishRelease,
   readReleasePlan,
+  verifyPublishedSecrets,
 };

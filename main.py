@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from quantumultx.rendering import (
     render_profiles as _render_profiles,
     validate_profile,
 )
+from quantumultx.secrets import ReleaseSecrets
 from quantumultx.storage import write_profiles as _write_profiles
 
 
@@ -27,9 +29,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 def render_profiles(
     project_root: Path = PROJECT_ROOT,
     generated_at: datetime | None = None,
+    *,
+    secrets: ReleaseSecrets | None = None,
 ) -> dict[str, str]:
     """Render and validate every generated profile without writing files."""
-    return _render_profiles(project_root, generated_at)
+    return _render_profiles(project_root, generated_at, secrets=secrets)
 
 
 def write_profiles(project_root: Path, profiles: Mapping[str, str]) -> None:
@@ -50,7 +54,10 @@ def write_profiles(project_root: Path, profiles: Mapping[str, str]) -> None:
     _write_profiles(project_root, profiles)
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def main(
+    argv: Sequence[str] | None = None,
+    project_root: Path = PROJECT_ROOT,
+) -> None:
     """Build all supported profiles and optionally prepare the release plan."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -60,13 +67,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    profiles = render_profiles(PROJECT_ROOT)
-    write_profiles(PROJECT_ROOT, profiles)
+    if args.release:
+        secrets = ReleaseSecrets.from_environment(os.environ, required=True)
+        profiles = render_profiles(project_root, secrets=secrets)
+    else:
+        profiles = render_profiles(project_root)
+    write_profiles(project_root, profiles)
     if not args.release:
         return
 
     expected_outputs = {
-        definition.output_filename for definition in load_profiles(PROJECT_ROOT)
+        definition.output_filename for definition in load_profiles(project_root)
     }
     unexpected_outputs = set(profiles).difference(expected_outputs)
     if unexpected_outputs:
@@ -75,7 +86,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 ", ".join(sorted(unexpected_outputs))
             )
         )
-    write_release_plan(PROJECT_ROOT, build_release_plan(PROJECT_ROOT))
+    write_release_plan(project_root, build_release_plan(project_root))
 
 
 if __name__ == "__main__":

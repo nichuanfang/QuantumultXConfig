@@ -1,6 +1,6 @@
 # QuantumultXConfig
 
-用于维护个人 Quantumult X 配置的仓库。配置由可复用段落片段生成，提交前会检查段落结构、策略引用、分流规则和发布目标，再由 GitHub Actions 发布到私有 Gist。
+用于维护个人 Quantumult X 配置的仓库。配置由可复用段落片段生成，提交前会检查段落结构、策略引用、分流规则和发布目标，再由 GitHub Actions 发布到私有 Gist。节点订阅和 MITM 证书等敏感内容只通过 GitHub Actions Secrets 注入发布产物，不进入公开仓库。
 
 ## 配置选择
 
@@ -15,19 +15,36 @@
 
 ## 使用
 
-### 节点订阅
+### 节点订阅与敏感配置
 
-公开仓库不保存机场订阅地址，因此生成配置的 `[server_remote]` 只有说明和示例注释。首次导入后，请打开 Quantumult X：
+公开仓库不保存机场订阅地址、MITM 证书或证书密码。仓库内只保留 `# __QX_SERVER_REMOTE__`、`# __QX_MITM_PASSPHRASE__`、`# __QX_MITM_P12__` 等占位行；GitHub Actions 在发布时用 Secrets 替换它们，再把成品写入私有 Gist。
+
+发布所需 Secrets：
+
+| Secret | 必填 | 内容 |
+| --- | --- | --- |
+| `QX_SERVER_REMOTE` | 是 | 一行或多行 `[server_remote]` 条目，每行以 `http://` 或 `https://` 开头，例如 `https://订阅地址, tag=我的订阅, update-interval=86400, opt-parser=true, enabled=true` |
+| `QX_MITM_PASSPHRASE` | 是 | QX 生成证书时使用的密码，必须单行 |
+| `QX_MITM_P12` | 是 | 与密码匹配的 p12 证书内容，Base64 文本；可带换行，发布前会移除空白 |
+| `QX_MITM_HOSTNAME` | 否 | 可选，覆盖 `[mitm]` 的 `hostname` 值，例如 `-redirector*.googlevideo.com,*.googlevideo.com,www.youtube.com` |
+
+`QX_SERVER_REMOTE` 的每一行会原样写入 `[server_remote]`。如需多个机场订阅，用换行分隔即可。各值请以幂等方式维护：更新 Secret 后重新运行 Actions 工作流，不需要再次手工填写 QX。
+
+本地生成不会读取这些 Secrets，因此本地 `dist` 中保留 `# __QX_...__` 占位行；只有 `python main.py --release` 在设置环境变量时才会生成可发布的完整配置。
+
+首次导入后，请打开 Quantumult X：
 
 1. 进入「设置」→「节点资源」，确认已有订阅存在且已开启。
 2. 更新一次节点资源，并检查节点列表。
 3. 进入「策略」，确认「自动选择」「HK」「SG」「TW」「US」「JP」「AI 优选」等策略组不是空的。
 
-部分 QX 版本在导入配置后可能只保留配置中声明的节点资源。仓库和发布产物不包含订阅地址，因此导入后如节点列表为空，请在「节点资源」中重新添加或重新开启订阅。
+部分 QX 版本在导入配置后可能只保留配置中声明的节点资源。发布产物会包含 `QX_SERVER_REMOTE`，因此正常更新不应丢失订阅；如节点列表仍为空，请检查该 Secret 是否设置，以及 Actions 发布步骤是否成功。
 
 ### 导入配置
 
 从 Gist 的 raw 地址下载 `qx.conf`（全量版）或 `qx.minimal.conf`（精简版），在 Quantumult X「配置」中新建或下载配置。Gist 地址不写入公开 README，请在 GitHub 账号的 Gists 页面获取。
+
+全量版的 `[mitm]` 会从 Secrets 注入 `passphrase`、`p12` 和可选的 `hostname`；精简版只注入订阅，不包含 MITM 凭据和主机名。这样更新规则或策略时，QX 中已安装的证书和节点不会因配置覆盖而丢失。
 
 首次切换配置后建议分别测试：
 
@@ -54,6 +71,15 @@ dist/                        本地生成结果（不提交）
 ```
 
 段落片段文件名就是模板占位符名称。例如 `config/sections/general.conf` 对应 `{general}`。全量与精简版的复写在 `config/profiles/` 中显式选择，不通过隐藏的条件逻辑切换。
+
+### Secret 注入机制
+
+`config/sections/server_remote.conf` 和 `config/sections/mitm.full.conf` 包含敏感占位行。构建时：
+
+1. 本地 `python main.py`：不注入，占位行保留为注释，方便查看结构。
+2. 发布 `python main.py --release`：从 `QX_SERVER_REMOTE`、`QX_MITM_PASSPHRASE`、`QX_MITM_P12` 读取必填值，连同可选 `QX_MITM_HOSTNAME` 注入 `dist` 临时产物。
+3. 校验器拒绝缺少必填 Secret、非法 base64、非 URL 的订阅行，以及精简版中出现 MITM 凭据。
+4. Gist 发布器只收到已注入的 `dist` 内容；仓库、日志和 Release 计划均不包含 Secret 值。
 
 `config/profiles.toml` 示例：
 
@@ -93,6 +119,10 @@ node --test tests/js/gist-publisher.test.cjs
 | --- | --- |
 | `QX_GIST_ID` | 现有 QX 私有 Gist 的 ID |
 | `GH_TOKEN` | 具备 `gist` 权限的 GitHub token |
+| `QX_SERVER_REMOTE` | 机场订阅条目，支持多行 |
+| `QX_MITM_PASSPHRASE` | MITM 证书密码 |
+| `QX_MITM_P12` | MITM p12 证书的 Base64 文本 |
+| `QX_MITM_HOSTNAME` | 可选，MITM 主机名列表 |
 
 首次启用前，先在 GitHub 仓库的「Settings」→「Secrets and variables」→「Actions」中配置上述 Secrets。Gist ID 和 token 都不进入仓库。
 
@@ -104,8 +134,9 @@ node --test tests/js/gist-publisher.test.cjs
 - 不允许出现未解析占位符、CRLF、重复段落或空策略组。
 - `[filter_local]` 必须包含兜底规则。
 - `[filter_local]` 与 `[filter_remote]` 引用的自定义策略必须已在 `[policy]` 声明。
-- `[server_remote]` 不得包含有效订阅行。
-- 精简版不得包含有效复写、任务或 MITM 主机名；全量版必须保留远程复写资源。
+- `[server_remote]` 的有效行必须以 `http://` 或 `https://` 开头。
+- 精简版不得包含有效复写、任务或 MITM 凭据/主机名；全量版必须保留远程复写资源。
+- 发布时缺少 `QX_SERVER_REMOTE`、`QX_MITM_PASSPHRASE` 或 `QX_MITM_P12` 会直接失败，不会发布半成品。
 
 ## 参考与致谢
 

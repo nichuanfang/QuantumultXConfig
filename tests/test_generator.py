@@ -17,6 +17,7 @@ from quantumultx.rendering import (  # noqa: E402
     is_active_line,
     parse_sections,
 )
+from quantumultx.secrets import ReleaseSecrets  # noqa: E402
 
 
 FIXED_TIME = datetime(2026, 1, 2, 3, 4, 5)
@@ -37,7 +38,7 @@ class GeneratorTests(unittest.TestCase):
                 self.assertNotIn("\r", content)
                 self.assertEqual(list(parse_sections(content, name)), list(SECTION_ORDER))
 
-    def test_server_subscription_is_not_published(self):
+    def test_local_profiles_do_not_embed_credentials(self):
         profiles = main.render_profiles(PROJECT_ROOT, FIXED_TIME)
 
         for name, content in profiles.items():
@@ -46,6 +47,37 @@ class GeneratorTests(unittest.TestCase):
                 self.assertFalse(
                     [line for line in sections["server_remote"] if is_active_line(line)]
                 )
+                self.assertFalse(
+                    [line for line in sections["mitm"] if is_active_line(line)]
+                )
+
+    def test_release_secrets_are_injected_only_for_publication(self):
+        secrets = ReleaseSecrets(
+            server_remote=(
+                "https://example.com/sub?token=hidden, tag=私有机场, "
+                "update-interval=86400, opt-parser=true, enabled=true"
+            ),
+            mitm_passphrase="test-passphrase",
+            mitm_p12="dGVzdC1wMTItYnl0ZXM=",
+            mitm_hostname="*.example.com",
+        )
+        profiles = main.render_profiles(PROJECT_ROOT, FIXED_TIME, secrets=secrets)
+
+        full = parse_sections(profiles["quantumultx_full.conf"], "full")
+        self.assertEqual(
+            full["server_remote"].count(
+                "https://example.com/sub?token=hidden, tag=私有机场, "
+                "update-interval=86400, opt-parser=true, enabled=true"
+            ),
+            1,
+        )
+        self.assertIn("passphrase = test-passphrase", full["mitm"])
+        self.assertIn("p12 = dGVzdC1wMTItYnl0ZXM=", full["mitm"])
+        self.assertIn("hostname = *.example.com", full["mitm"])
+
+        minimal = parse_sections(profiles["quantumultx_minimal.conf"], "minimal")
+        self.assertTrue(any("example.com/sub" in line for line in minimal["server_remote"]))
+        self.assertFalse(any(is_active_line(line) for line in minimal["mitm"]))
 
     def test_full_and_minimal_only_differ_in_script_sections(self):
         profiles = main.render_profiles(PROJECT_ROOT, FIXED_TIME)

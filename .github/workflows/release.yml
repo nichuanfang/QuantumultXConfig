@@ -34,6 +34,11 @@ jobs:
 
       # Prepare all profiles and validate every release artifact before publishing.
       - name: Prepare release plan
+        env:
+          QX_SERVER_REMOTE: ${{ secrets.QX_SERVER_REMOTE }}
+          QX_MITM_PASSPHRASE: ${{ secrets.QX_MITM_PASSPHRASE }}
+          QX_MITM_P12: ${{ secrets.QX_MITM_P12 }}
+          QX_MITM_HOSTNAME: ${{ secrets.QX_MITM_HOSTNAME }}
         run: python main.py --release
 
       - name: Publish profiles to Gist

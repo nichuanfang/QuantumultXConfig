@@ -8,9 +8,11 @@ from pathlib import Path, PurePosixPath
 from typing import Mapping
 
 from quantumultx.manifest import load_profiles
+from quantumultx.secrets import ReleaseSecrets
 
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-z0-9_.-]+)\}")
+SECRET_PLACEHOLDER_PATTERN = re.compile(r"^# __QX_([A-Z0-9_]+)__$")
 SECTION_PATTERN = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 GENERATED_HEADER_PATTERN = re.compile(
     r"^# Quantumult X: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\n"
@@ -105,10 +107,13 @@ def validate_profile(
     *,
     expected_variant: str,
     check_placeholders: bool = True,
+    check_secrets: bool = True,
 ) -> None:
     """Reject malformed or inconsistent generated profiles before writing."""
     if check_placeholders and PLACEHOLDER_PATTERN.search(content):
         raise ValueError("Unresolved placeholder in generated profile {}".format(source))
+    if check_secrets and SECRET_PLACEHOLDER_PATTERN.search(content):
+        raise ValueError("Unresolved secret placeholder in {}".format(source))
     if not content.endswith("\n"):
         raise ValueError("{} must end with a newline".format(source))
     if "\r" in content:
@@ -137,12 +142,11 @@ def validate_profile(
     active_server_remote = [
         line for line in sections["server_remote"] if is_active_line(line)
     ]
-    if active_server_remote:
-        raise ValueError(
-            "{} must not embed a server subscription; configure nodes in QX".format(
-                source
+    for line in active_server_remote:
+        if not line.lower().startswith(("http://", "https://")):
+            raise ValueError(
+                "{} has an invalid [server_remote] entry: {}".format(source, line)
             )
-        )
 
     policy_names = _policy_names(sections["policy"])
     unknown_policies = []
@@ -212,6 +216,8 @@ def _option(line: str, key: str) -> str | None:
 def render_profiles(
     project_root: Path,
     generated_at: datetime | None = None,
+    *,
+    secrets: ReleaseSecrets | None = None,
 ) -> dict[str, str]:
     """Render and validate every generated profile without writing files."""
     project_root = Path(project_root).resolve()
@@ -225,12 +231,19 @@ def render_profiles(
     for definition in definitions:
         template_path = project_root / definition.template
         body = resolve_template(read_file(template_path), fragments, template_path)
+        body = apply_secret_placeholders(
+            body,
+            source=template_path,
+            variant=profile_variant(definition.template),
+            secrets=secrets or ReleaseSecrets(),
+        )
         body = re.sub(r"\n{3,}", "\n\n", body)
         content = "\n".join((header, preamble, "", body.rstrip("\n"), ""))
         validate_profile(
             content,
             definition.output_filename,
             expected_variant=profile_variant(definition.template),
+            check_secrets=secrets is None,
         )
         profiles[definition.output_filename] = content
 
@@ -241,6 +254,61 @@ def profile_variant(template: PurePosixPath | str) -> str:
     """Infer the validation variant from the template filename convention."""
     stem = Path(str(template)).stem
     return "minimal" if stem.startswith("minimal") else "full"
+
+
+def apply_secret_placeholders(
+    body: str,
+    *,
+    source: Path,
+    variant: str,
+    secrets: ReleaseSecrets,
+) -> str:
+    """Replace secret placeholders with values or clearly marked omitted lines."""
+    values = {
+        "SERVER_REMOTE": secrets.server_remote,
+        "MITM_PASSPHRASE": secrets.mitm_passphrase,
+        "MITM_P12": secrets.mitm_p12,
+        "MITM_HOSTNAME": secrets.mitm_hostname,
+    }
+    found = set()
+
+    def replace(line_match: re.Match[str]) -> str:
+        name = line_match.group(1)
+        found.add(name)
+        value = values.get(name)
+        if name == "MITM_HOSTNAME":
+            if not value:
+                return "# hostname is not configured"
+            return "hostname = {}".format(value)
+        if name == "SERVER_REMOTE":
+            if not value:
+                return "# server subscription is not configured"
+            return value
+        if name == "MITM_PASSPHRASE":
+            if not value:
+                return "# passphrase is not configured"
+            return "passphrase = {}".format(value)
+        if name == "MITM_P12":
+            if not value:
+                return "# p12 is not configured"
+            return "p12 = {}".format(value)
+        raise ValueError(
+            "Unknown secret placeholder {{__QX_{}__}} in {}".format(name, source)
+        )
+
+    rendered = re.sub(
+        r"(?m)^# __QX_([A-Z0-9_]+)__$",
+        replace,
+        body,
+    )
+
+    if variant == "minimal" and found.intersection(
+        {"MITM_PASSPHRASE", "MITM_P12", "MITM_HOSTNAME"}
+    ):
+        raise ValueError(
+            "Minimal profile {} must not define MITM secrets".format(source)
+        )
+    return rendered
 
 
 def without_generated_header(content: str) -> str:

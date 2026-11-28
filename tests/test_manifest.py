@@ -127,15 +127,15 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), plan)
             self.assertEqual(list(destination.parent.glob(".release-plan.json.*")), [])
 
-    def test_validator_rejects_subscription_and_missing_final(self):
+    def test_validator_rejects_invalid_subscription_and_missing_final(self):
         profiles = main.render_profiles(PROJECT_ROOT, FIXED_TIME)
         full = profiles["quantumultx_full.conf"]
 
-        with self.assertRaisesRegex(ValueError, "server subscription"):
+        with self.assertRaisesRegex(ValueError, r"invalid \[server_remote\]"):
             validate_profile(
                 full.replace(
                     "[server_remote]\n",
-                    "[server_remote]\nhttps://example.com/sub, tag=test\n",
+                    "[server_remote]\nnot-a-url, tag=test\n",
                     1,
                 ),
                 "bad.conf",

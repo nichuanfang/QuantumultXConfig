@@ -18,7 +18,9 @@ from quantumultx.storage import write_json_atomic
 RELEASE_PLAN_RELATIVE_PATH = Path("dist/release-plan.json")
 
 
-def build_release_plan(project_root: Path) -> dict[str, Any]:
+def build_release_plan(
+    project_root: Path,
+) -> dict[str, Any]:
     """Validate every release artifact and describe the ordered Gist updates."""
     project_root = Path(project_root).resolve()
     items = []
