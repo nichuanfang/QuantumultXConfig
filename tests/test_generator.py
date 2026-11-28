@@ -120,7 +120,7 @@ class GeneratorTests(unittest.TestCase):
                 for expected in (
                     "server_check_url = http://cp.cloudflare.com/generate_204",
                     "url-latency-benchmark=自动选择",
-                    "static=人工智能, AI 优选, US, JP, SG, TW",
+                    "static=人工智能, AI 优选, US, JP, SG, TW, 选择节点, proxy",
                     "host-suffix, nas.chuanfang.org, direct",
                     "force-policy=人工智能",
                     "force-policy=国外影视",
