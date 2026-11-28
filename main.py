@@ -14,9 +14,6 @@ if sys.version_info < (3, 11):
 from quantumultx.manifest import load_profiles
 from quantumultx.release import build_release_plan, write_release_plan
 from quantumultx.rendering import (
-    PLACEHOLDER_PATTERN,
-    SECTION_ORDER,
-    parse_sections,
     profile_variant,
     render_profiles as _render_profiles,
     validate_profile,
