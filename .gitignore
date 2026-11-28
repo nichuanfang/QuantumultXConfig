@@ -1,0 +1,18 @@
+# Generated profiles and release metadata
+dist/*
+!dist/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local scratch files
+work/

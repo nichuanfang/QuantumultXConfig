@@ -1,0 +1,49 @@
+name: 部署 Quantumult X 配置
+
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 22 * * *'
+
+jobs:
+  gist:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Validate before generating or publishing any Gist.
+      - name: Test generator
+        run: python -m unittest discover -s tests -v
+
+      - name: Test publisher
+        run: node --test tests/js/gist-publisher.test.cjs
+
+      # Prepare all profiles and validate every release artifact before publishing.
+      - name: Prepare release plan
+        run: python main.py --release
+
+      - name: Publish profiles to Gist
+        uses: actions/github-script@v7
+        env:
+          QX_GIST_ID: ${{ secrets.QX_GIST_ID }}
+        with:
+          github-token: ${{ secrets.GH_TOKEN }}
+          retries: 3
+          retry-exempt-status-codes: 400,401,403,404,422
+          script: |
+            const { publishRelease } = require('./.github/scripts/gist-publisher.cjs');
+            await publishRelease(process.env.GITHUB_WORKSPACE, process.env, github);

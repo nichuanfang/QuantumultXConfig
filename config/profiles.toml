@@ -1,0 +1,14 @@
+# Generated profiles are written to dist/quantumultx_<id>.conf.
+# Both profiles publish into the existing Gist referred to by QX_GIST_ID.
+
+[[profiles]]
+id = "full"
+template = "config/profiles/full.conf"
+gist_file = "qx.conf"
+gist_secret = "QX_GIST_ID"
+
+[[profiles]]
+id = "minimal"
+template = "config/profiles/minimal.conf"
+gist_file = "qx.minimal.conf"
+gist_secret = "QX_GIST_ID"
